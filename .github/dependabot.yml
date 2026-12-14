@@ -17,5 +17,5 @@ updates:
       github-actions-minor-and-patch:
         update-types: [minor, patch]
     commit-message:
-      prefix: "⬆️"
+      prefix: "👷 ci"
       include: scope
