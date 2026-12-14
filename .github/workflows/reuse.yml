@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Every file has a known copyright and license, the REUSE way: an SPDX header in the
+# file, or an annotation in REUSE.toml, and the license text in LICENSES/. `reuse lint`
+# checks all three. For repositories that follow the REUSE specification; the others
+# keep license-headers, which checks the headers only. To add a missing header locally:
+# `addlicense -l <SPDX id> -s=only <file>`, or an annotation in REUSE.toml.
+name: reuse
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  lint:
+    name: reuse
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      # The extra gives reuse its encoding detection; without it, reuse refuses to start.
+      - run: uvx --from "reuse[charset-normalizer]==6.3.0" reuse lint # pin: reuse

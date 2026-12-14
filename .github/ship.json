@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/GregoireF/ship-it/main/schemas/ship.schema.json",
+  // Commit and pull request conventions of this repository. Lengths and
+  // types follow the utils norms (GregoireF/utils, packages/json/norms.json);
+  // the gitmoji placement is left to ship-it.
+  "ship": {
+    "commits": {
+      "subjectMaxLength": 50,
+      "headerMaxLength": 72,
+      "bodyWidth": 72,
+      "sign": "always",
+      "signoff": "auto",
+      "scopeFrom": "none",
+      "scopes": [
+        "catalog",
+        "ci",
+        "deps",
+        "docs",
+        "tests",
+        "workflows"
+      ]
+    }
+  },
+  "github": {
+    // One area/ label per part of the repository; `ship sync` creates them.
+    "labels": {
+      "areas": [
+        "workflows",
+        "catalog",
+        "ci",
+        "docs"
+      ]
+    }
+  }
+}

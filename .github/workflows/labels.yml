@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Labels as code: `ship sync --yes` brings the repository's labels in line with ship-it's
+# taxonomy and .github/ship.json. It creates, renames and recolors labels, and never
+# deletes one. ship-it is the only source of labels.
+name: labels
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  sync:
+    name: sync labels
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # create and update the repository's labels
+    steps:
+      # Write token in this job (R13): audit mode until its egress list is measured on the sandbox
+      # (setup-go and go install reach several hosts).
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: install ship
+        run: go install github.com/GregoireF/ship-it/cmd/ship@v0.2.0 # pin: ship
+      - name: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ship sync --yes

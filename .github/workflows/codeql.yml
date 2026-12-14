@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# CodeQL, security-extended queries, no build (build-mode: none). The caller passes the
+# languages; `actionshelf sync` writes them from the detected stacks. Code scanning needs
+# a public repository or GitHub Advanced Security.
+name: codeql
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: JSON list of CodeQL languages, e.g. '["go","actions"]'.
+        type: string
+        default: '["actions"]'
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # codeql-action: needed on a private repository
+      security-events: write # upload the results
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(inputs.languages) }}
+    steps:
+      # Write token in this job (R13): audit mode until its egress list is measured on the sandbox.
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

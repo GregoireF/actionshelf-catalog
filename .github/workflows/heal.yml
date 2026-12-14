@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# When a push, schedule or dispatched workflow fails: re-run its failed jobs once. If it fails
+# again, open (or update) one issue for that workflow; close it when the workflow is green
+# again. Only the run's metadata is read, and nothing from the failed run is checked out
+# or executed.
+name: heal
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  heal:
+    name: retry or report
+    # Only runs this repository started on its own: a push, a schedule or a maintainer's
+    # dispatch. A run started by an issue comment or a pull request replays someone
+    # else's input; retrying it automatically would give that input a second try.
+    if: >-
+      contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write # re-run failed jobs
+      issues: write # open, update or close the failure issue
+    steps:
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+      - name: retry, report or close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          title="Workflow failing: $NAME"
+          number="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")"
+          case "$CONCLUSION" in
+            failure|timed_out)
+              if [ "$ATTEMPT" = 1 ]; then
+                gh run rerun "$RUN_ID" --failed
+                echo "re-ran the failed jobs of $URL"
+              else
+                body="$(printf 'Failed again after a retry (attempt %s): %s\n' "$ATTEMPT" "$URL")"
+                if [ -n "$number" ]; then gh issue comment "$number" --body "$body"
+                else gh issue create --title "$title" --body "$body"; fi
+              fi ;;
+            success)
+              if [ -n "$number" ]; then gh issue close "$number" --comment "Green again: $URL"; fi ;;
+            *) echo "conclusion $CONCLUSION: nothing to do" ;;
+          esac

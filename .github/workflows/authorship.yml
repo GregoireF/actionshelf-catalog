@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The pull request says how it was written: exactly one box of the template's
+# "Authorship" section is ticked (a human, an agent under close direction, an agent on
+# its own). ship-it's tools/authorship checks it.
+name: authorship
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  authorship:
+    name: authorship
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: check authorship
+        # The body is untrusted input: it reaches the checker through the environment.
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: go run github.com/GregoireF/ship-it/tools/authorship@v0.2.0 # pin: ship

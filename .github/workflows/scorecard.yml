@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenSSF Scorecard: supply-chain health of the caller (pinned actions, branch protection,
+# reviews, signed releases...). Results go to code scanning only, so the job holds no
+# OIDC token; `scorecard-publish` also publishes them to the public API (the badge).
+name: scorecard
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  analysis:
+    name: scorecard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read # the commits' linked issues
+      pull-requests: read # were changes reviewed
+      checks: read # SAST tools running on pull requests
+      security-events: write # upload the SARIF report
+    steps:
+      # Write token in this job (R13): audit mode until its egress list is measured on the sandbox.
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: false
+      - uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: scorecard

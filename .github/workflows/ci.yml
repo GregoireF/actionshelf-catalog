@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The catalog checks itself with its own entries. It cannot call itself by commit SHA
+# (the SHA of a commit is not known inside it), so it calls its reusable workflows
+# from this checkout with `./`: `$/` would be the newer syntax, but actionlint v1.7.12
+# (run by the zizmor entry) still rejects it.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/zizmor.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  actions-lock:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/actions-lock.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  secrets:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/secrets.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  reuse:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reuse.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pr-title.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  dco:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dco.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  changelog:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/changelog.yml # actionshelf: ignore[R3] actionlint v1.7.12 rejects $/ # zizmor: ignore[self-repository]
+
+  catalog:
+    name: catalog index
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: actionshelf-catalog
+      # The CLI from its main branch, as actionshelf's CI reads the catalog from its own:
+      # a change on either side is checked against the other before a release.
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: GregoireF/actionshelf
+          persist-credentials: false
+          path: actionshelf
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      # Index, inputs and permissions agree with the reusable workflows.
+      - name: catalog-check
+        run: uv run --locked --project actionshelf actionshelf catalog-check actionshelf-catalog
+
+  scripts:
+    name: run blocks
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      # The real `run:` blocks of the workflows, against a fake gh (tests/test_run_blocks.py).
+      - run: uv run --no-project --with ruamel.yaml==0.19.1 --with pytest==9.2.0 pytest -q tests
+
+  schema:
+    name: workflow schema
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      # The current SchemaStore schema: editors and linters lag behind GitHub (cache-mode:
+      # actions/languageservices#397), the schema follows it within a day.
+      - run: >-
+          uvx check-jsonschema@0.40.0
+          --schemafile https://json.schemastore.org/github-workflow.json
+          .github/workflows/*.yml
+
+  gate:
+    name: gate
+    if: always()
+    needs: [zizmor, actions-lock, secrets, reuse, pr-title, dco, changelog, catalog, scripts, schema]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: re-actors/alls-green@v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
+          allowed-skips: pr-title, dco, changelog
