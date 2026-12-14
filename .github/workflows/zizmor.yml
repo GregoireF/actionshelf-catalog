@@ -47,11 +47,15 @@ jobs:
           go-version: stable
           cache: false # actionlint is built once per run
       - name: actionlint
-        # actionlint v1.7.12 (the latest release, 2026-03-30) predates two things GitHub
+        # actionlint v1.7.12 (the latest release, 2026-03-30) predates three things GitHub
         # shipped since: the ubuntu-26.04 runner label (actions/runner-images lists it as
-        # `ubuntu-latest`) and the `cache-mode` key (changelog 2026-09-10). Only those two
-        # messages are ignored; drop each -ignore once a release knows it.
+        # `ubuntu-latest`), the `$/` same-repository references (changelog 2026-07-30),
+        # which actionshelf rule R3 asks for, and the `cache-mode` key (changelog
+        # 2026-09-10). Only those messages are ignored; drop each -ignore once a release
+        # knows it.
         run: >-
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           -ignore 'label "ubuntu-26\.04(-arm)?" is unknown'
+          -ignore 'specifying action "\$/[^"]*" in invalid format because ref is missing'
+          -ignore 'reusable workflow call "\$/[^"]*" at "uses" is not following the format'
           -ignore 'unexpected key "cache-mode" for "(workflow|job)" section' # pin: actionlint
