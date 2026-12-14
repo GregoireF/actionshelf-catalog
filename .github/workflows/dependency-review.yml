@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A pull request that adds a dependency with a known vulnerability fails before merge,
+# whatever its ecosystem. Needs the dependency graph (public repository or Advanced
+# Security).
+name: dependency-review
+
+on:
+  workflow_call:
+    inputs:
+      fail-on-severity:
+        description: low, moderate, high or critical.
+        type: string
+        default: moderate
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  review:
+    name: dependency review
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: ${{ inputs.fail-on-severity }}

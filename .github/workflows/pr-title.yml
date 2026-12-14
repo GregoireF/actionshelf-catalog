@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pull request titles follow GregoireF/ship-it's conventions (gitmoji + Conventional
+# Commits type, subject <= 50 characters), checked by ship-it's own parser. With squash
+# merges the title becomes the commit on main. The title is untrusted input: the action
+# passes it through the environment, never into a script.
+name: pr-title
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  title:
+    name: title
+    # Dependabot titles ("bump x from 1.2.3 to 1.2.4") are reviewed on their content.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: GregoireF/ship-it/actions/check-title@v0.2.0
+        with:
+          title: ${{ github.event.pull_request.title }}
+          version: 0.2.0 # pin: ship

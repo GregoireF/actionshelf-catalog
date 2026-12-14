@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Static analysis of the caller's workflows: zizmor (security) and actionlint (syntax,
+# expressions, shellcheck of run blocks). Findings are annotations on the pull request.
+# SARIF upload to code scanning waits until the sandbox shows that a skipped called job
+# may ask for a permission its caller does not grant.
+name: zizmor
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # zizmor-action: needed on a private repository
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          version: 1.33.1 # pin: zizmor (1.33: lockfile-aware unpinned-uses, impostor-commit, ref-confusion)
+          advanced-security: false
+          annotations: true
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          cache: false # actionlint is built once per run
+      - name: actionlint
+        # actionlint v1.7.12 (the latest release, 2026-03-30) predates two things GitHub
+        # shipped since: the ubuntu-26.04 runner label (actions/runner-images lists it as
+        # `ubuntu-latest`) and the `cache-mode` key (changelog 2026-09-10). Only those two
+        # messages are ignored; drop each -ignore once a release knows it.
+        run: >-
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          -ignore 'label "ubuntu-26\.04(-arm)?" is unknown'
+          -ignore 'unexpected key "cache-mode" for "(workflow|job)" section' # pin: actionlint

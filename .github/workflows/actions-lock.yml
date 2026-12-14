@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The workflow lockfile must match the workflows. The YAML names exact tags, and the lock
+# holds the resolved SHA of every action, transitive ones included (R1). A repository that
+# tests its own action with `uses: ./` sets ignore-local-actions: the lock cannot cover a
+# workspace path, and `uses: $/` waits for actionlint to accept it.
+name: actions-lock
+
+on:
+  workflow_call:
+    inputs:
+      ignore-local-actions:
+        description: Warn instead of failing on an action used from the workspace (./).
+        type: boolean
+        default: false
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  verify:
+    name: actions.lock
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: verify the lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IGNORE_LOCAL: ${{ inputs.ignore-local-actions }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.1 # pin: gh-actions-lock
+          if [[ "$IGNORE_LOCAL" == "true" ]]; then
+            gh actions-lock --verify --ignore-local-actions
+          else
+            gh actions-lock --verify
+          fi

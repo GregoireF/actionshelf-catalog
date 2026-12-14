@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Each pull request gets its type and size labels (XS..XXL, generated files excluded),
+# computed by `ship label` from the commits and files GitHub lists.
+#
+# The job that reads the pull request holds no write token. `compute` reads it with a
+# read-only token and outputs label names only. `apply` holds the write token and runs
+# no checkout and no tool, only `gh pr edit` with names that passed a strict pattern.
+# ship's settings come from the base branch, so a pull request cannot rewrite
+# .github/ship.json to choose its own labels.
+name: pr-labels
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  compute:
+    name: labels (compute)
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # list the pull request's commits and files
+    outputs:
+      added: ${{ steps.plan.outputs.added }}
+      removed: ${{ steps.plan.outputs.removed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }} # trusted settings, not the PR's
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: install ship
+        run: go install github.com/GregoireF/ship-it/cmd/ship@v0.2.0 # pin: ship
+      - id: plan
+        name: compute the labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          ship label --pr "$PR" --dry-run --json > "$RUNNER_TEMP/labels.json"
+          # Only plain label names leave this job: kind/feat, size/M...
+          pick() {
+            jq -r --arg k "$1" '.[$k] // [] | .[]' "$RUNNER_TEMP/labels.json" |
+              while read -r l; do
+                [[ "$l" =~ ^[a-z]+/[A-Za-z0-9._-]{1,40}$ ]] || { echo "::error::unexpected label '$l'"; exit 1; }
+                printf '%s,' "$l"
+              done
+          }
+          # Assignments, not `echo "x=$(pick ...)"`: an `exit` in a command substitution
+          # used as an argument would not stop the step (set -e ignores it there).
+          added="$(pick added)"
+          removed="$(pick removed)"
+          { echo "added=$added"; echo "removed=$removed"; } >> "$GITHUB_OUTPUT"
+
+  apply:
+    name: labels (apply)
+    needs: compute
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (needs.compute.outputs.added != '' || needs.compute.outputs.removed != '')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # set the labels of this pull request
+    steps:
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+      - name: apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ADDED: ${{ needs.compute.outputs.added }}
+          REMOVED: ${{ needs.compute.outputs.removed }}
+        run: |
+          set -euo pipefail
+          args=()
+          [ -n "$ADDED" ] && args+=(--add-label "${ADDED%,}")
+          [ -n "$REMOVED" ] && args+=(--remove-label "${REMOVED%,}")
+          gh pr edit "$PR" "${args[@]}"

@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Brick for a release workflow: SLSA build provenance and an attested SBOM for the files
+# an earlier job uploaded, both signed keylessly with Sigstore, then verified on the spot.
+# The attestation records who built each file, from which commit and with which
+# workflow. Consumers verify it, so this brick verifies it too before the release goes
+# out:
+#
+#   gh attestation verify <file> -R <owner>/<repo> \
+#     --signer-workflow GregoireF/actionshelf-catalog/.github/workflows/release-provenance.yml
+#
+#   jobs:
+#     build: ...              # uploads its files with actions/upload-artifact
+#     provenance:
+#       needs: build
+#       permissions: {contents: read, id-token: write, attestations: write, actions: read}
+#       uses: GregoireF/actionshelf-catalog/.github/workflows/release-provenance.yml@<sha> # vX
+#       with: {artifact: dist, subject-path: "dist/*"}
+#
+# Sources: actions/attest v4.2.2 action.yml (sbom-path) and src/sbom.ts (predicate
+# https://spdx.dev/Document/v<version>); `gh attestation verify --help` (gh 2.92.0).
+name: release-provenance
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Name of the artifact (actions/upload-artifact) that holds the files.
+        type: string
+        required: true
+      subject-path:
+        description: Files to attest, relative to the workspace, globs allowed (e.g. dist/*).
+        type: string
+        required: true
+      sbom:
+        description: Also generate an SPDX SBOM of the files (syft) and attest it.
+        type: boolean
+        default: true
+      signer-workflow:
+        description: The workflow that signs, as `gh attestation verify --signer-workflow` expects it (change it in a fork).
+        type: string
+        default: GregoireF/actionshelf-catalog/.github/workflows/release-provenance.yml
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  attest:
+    name: provenance
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # download the artifact of this run
+      id-token: write # Sigstore keyless signature
+      attestations: write # store the attestations
+    steps:
+      # OIDC token in this job (R13): audit mode until its egress list is measured on the sandbox
+      # (Sigstore and syft endpoints).
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ inputs.artifact }}
+      - name: SBOM
+        if: inputs.sbom
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          path: ${{ inputs.artifact }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: attest provenance
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ inputs.subject-path }}
+      - name: attest SBOM
+        if: inputs.sbom
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ inputs.subject-path }}
+          sbom-path: ${{ runner.temp }}/sbom.spdx.json
+      - name: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECTS: ${{ inputs.subject-path }}
+          SIGNER: ${{ inputs.signer-workflow }}
+          SBOM: ${{ inputs.sbom && format('{0}/sbom.spdx.json', runner.temp) || '' }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          # shellcheck disable=SC2086 # the patterns are meant to be split and expanded
+          set -- $SUBJECTS
+          [ "$#" -gt 0 ] || { echo "::error::no file matches '$SUBJECTS'"; exit 1; }
+          common=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$SIGNER"
+                  --source-digest "$GITHUB_SHA" --deny-self-hosted-runners)
+          sbom_type=""
+          if [ -n "$SBOM" ]; then
+            version="$(jq -r '.spdxVersion' "$SBOM")"   # SPDX-2.3
+            sbom_type="https://spdx.dev/Document/v${version#SPDX-}"
+          fi
+          {
+            echo "### Verify these files"
+            echo
+            echo '```console'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for f in "$@"; do
+            gh attestation verify "$f" "${common[@]}"
+            [ -z "$sbom_type" ] || gh attestation verify "$f" "${common[@]}" --predicate-type "$sbom_type"
+            echo "\$ gh attestation verify $(basename "$f") --repo $GITHUB_REPOSITORY --signer-workflow $SIGNER" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

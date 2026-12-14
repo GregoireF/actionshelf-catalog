@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Every deploy (Pages, Vercel, a release environment) leaves a record in the Deployments tab, and
+# GitHub never removes it. This keeps the newest `keep` deployments of each environment plus the
+# newest successful one (the live one), marks the others inactive and deletes them. GitHub only
+# deletes inactive deployments, and a deployment becomes inactive by getting an `inactive` status
+# (REST "Delete a deployment", github/rest-api-description). Environments themselves are only
+# reported: they are settings, owned by the repository's IaC, and deleting one needs an admin token.
+name: deployments-prune
+
+on:
+  workflow_call:
+    inputs:
+      keep:
+        type: number
+        default: 1
+        description: Deployments kept per environment, newest first. The live one is kept on top of them.
+      dry-run:
+        type: boolean
+        default: false
+        description: List what would be deleted, change nothing.
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  prune:
+    name: prune deployments
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      deployments: write # mark old deployments inactive, then delete them
+    steps:
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+      - name: prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEEP: ${{ inputs.keep }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$KEEP" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::keep must be a whole number of at least 1, got '$KEEP'"
+            exit 1
+          fi
+          summary="$GITHUB_STEP_SUMMARY"
+          mode=$([[ "$DRY_RUN" == "true" ]] && echo "dry run, nothing changed" || echo "applied")
+          printf '## Deployments (%s)\n\n| Environment | Total | Kept | Deleted |\n|---|---|---|---|\n' "$mode" >> "$summary"
+
+          # One line per deployment, newest first within each environment: environment, created_at, id.
+          gh api --paginate "repos/$REPO/deployments?per_page=100" \
+            --jq '.[] | [.environment, .created_at, (.id | tostring)] | @tsv' |
+            sort -t $'\t' -k1,1 -k2,2r > "$RUNNER_TEMP/deployments.tsv"
+
+          latest_state() {
+            gh api "repos/$REPO/deployments/$1/statuses?per_page=100" \
+              --jq 'if length == 0 then "none" else (max_by(.created_at) | .state) end'
+          }
+
+          cut -f1 "$RUNNER_TEMP/deployments.tsv" | uniq | while IFS= read -r env; do
+            mapfile -t ids < <(awk -F '\t' -v e="$env" '$1 == e { print $3 }' "$RUNNER_TEMP/deployments.tsv")
+            # The live deployment: the newest whose latest status is success.
+            live=""
+            for id in "${ids[@]}"; do
+              if [[ "$(latest_state "$id")" == "success" ]]; then live="$id"; break; fi
+            done
+            kept=0 deleted=0
+            for i in "${!ids[@]}"; do
+              id="${ids[$i]}"
+              if (( i < KEEP )) || [[ "$id" == "$live" ]]; then kept=$((kept + 1)); continue; fi
+              if [[ "$DRY_RUN" != "true" ]]; then
+                if [[ "$(latest_state "$id")" != "inactive" ]]; then
+                  gh api -X POST "repos/$REPO/deployments/$id/statuses" -f state=inactive --silent
+                fi
+                gh api -X DELETE "repos/$REPO/deployments/$id" --silent
+              fi
+              deleted=$((deleted + 1))
+            done
+            # shellcheck disable=SC2016 # the backticks are Markdown code, not a command
+            printf '| `%s` | %d | %d | %d |\n' "$env" "${#ids[@]}" "$kept" "$deleted" >> "$summary"
+            echo "$env: ${#ids[@]} deployments, kept $kept, deleted $deleted ($mode)"
+          done
+
+          # Report environments with no deployment left: candidates for removal in the IaC.
+          if envs=$(gh api --paginate "repos/$REPO/environments?per_page=100" --jq '.environments[].name' 2>/dev/null); then
+            empty=$(comm -23 <(sort -u <<< "$envs") <(cut -f1 "$RUNNER_TEMP/deployments.tsv" | sort -u) || true)
+            if [[ -n "$empty" ]]; then
+              printf '\nEnvironments with no deployment (remove them in the IaC if unused):\n\n' >> "$summary"
+              # shellcheck disable=SC2016 # Markdown backticks again
+              sed 's/^/- `/; s/$/`/' <<< "$empty" >> "$summary"
+            fi
+          else
+            printf '\nEnvironments not checked: the token cannot list them.\n' >> "$summary"
+          fi

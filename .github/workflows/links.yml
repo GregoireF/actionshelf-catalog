@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Broken links in the caller's Markdown files.
+name: links
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Files or globs lychee checks.
+        type: string
+        default: "**/*.md"
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  lychee:
+    name: links
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: >-
+            --no-progress
+            --max-retries 3
+            --retry-wait-time 5
+            --accept 200..=299,403,429
+            ${{ inputs.paths }}
+          fail: true
+          token: ${{ github.token }}

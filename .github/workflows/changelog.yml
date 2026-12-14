@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A feat, fix, perf or security pull request adds its changelog entry as a fragment in
+# changelog.d/, unless it carries the changelog/skip label. Fragments never conflict, and
+# they are folded into CHANGELOG.md at release time. The checker is ship-it's
+# tools/releasenotes.
+name: changelog
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  fragment:
+    name: changelog
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # the merge base with the target branch
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: check the changelog fragment
+        # Title and labels are untrusted: they reach the checker through the environment.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED="$(git diff --name-only "$BASE...$HEAD")" \
+            go run github.com/GregoireF/ship-it/tools/releasenotes@v0.2.0 -check # pin: ship

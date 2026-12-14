@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenSSF Scorecard, published to the public Scorecard API (api.scorecard.dev and the
+# README badge) and to code scanning. Publishing needs an OIDC token; `scorecard` does
+# the same analysis without one.
+#
+# The Scorecard API rejects results unless the workflow follows its restrictions
+# (ossf/scorecard-action v2.6.0 README, "Workflow Restrictions"): no top-level env or
+# defaults, no workflow-level write permission, `id-token: write` only in the Scorecard
+# job, no job env, defaults, containers or services, an Ubuntu hosted runner, and only
+# checkout, upload-artifact, upload-sarif, scorecard-action and harden-runner as steps.
+# The generated caller follows them too.
+name: scorecard-publish
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  analysis:
+    name: scorecard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read # the commits' linked issues
+      pull-requests: read # were changes reviewed
+      checks: read # SAST tools running on pull requests
+      security-events: write # upload the SARIF report
+      id-token: write # sign the published results
+    steps:
+      # OIDC token in this job (R13): audit mode until its egress list is measured on the sandbox.
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: scorecard

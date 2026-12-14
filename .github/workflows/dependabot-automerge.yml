@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Dependabot pull requests merge on their own once the required checks pass, for the
+# update types the caller allows. Triggered by `pull_request`, never
+# `pull_request_target`.
+# On a Dependabot `pull_request` run the token is read-only unless the workflow asks for
+# more with `permissions:`, which is the pattern GitHub documents
+# (docs: automating-dependabot-with-github-actions).
+#
+# What it refuses to merge, and why:
+# - a pull request someone else pushed to: auto-merge armed when Dependabot opened it
+#   would otherwise merge the extra commits too, so the `disarm` job turns it off;
+# - an update whose maintainers changed (fetch-metadata `maintainer-changes`): the usual
+#   sign of a package takeover; it waits for a human;
+# - commits Dependabot did not sign: fetch-metadata verifies the author and the commit
+#   signature (its `skip-commit-verification` stays false).
+name: dependabot-automerge
+
+on:
+  workflow_call:
+    inputs:
+      update-types:
+        description: Comma-separated semver levels to merge (patch, minor, major).
+        type: string
+        default: patch,minor
+      always-merge:
+        description: >-
+          Comma-separated dependency names merged at any semver level (exact name, or the
+          name followed by a path), e.g. the actionshelf catalog itself: its releases are
+          tested before they are tagged.
+        type: string
+        default: ""
+
+permissions: {}
+
+# No job reads or writes a cache (actionshelf ADR 0011).
+cache-mode: none
+
+jobs:
+  automerge:
+    name: enable auto-merge
+    # Opened or updated by Dependabot itself: the sender of this very event.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.sender.login == 'dependabot[bot]'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Write token in this job (R13): block mode, only the GitHub API is reached.
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - id: meta
+        uses: dependabot/fetch-metadata@v3.1.0
+      - name: merge when allowed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          NAMES: ${{ steps.meta.outputs.dependency-names }}
+          MAINTAINERS_CHANGED: ${{ steps.meta.outputs.maintainer-changes }}
+          ALLOWED: ${{ inputs.update-types }}
+          ALWAYS: ${{ inputs.always-merge }}
+        run: |
+          set -euo pipefail
+          if [ "$MAINTAINERS_CHANGED" = "true" ]; then
+            echo "::warning::maintainers of an updated dependency changed: left for review"
+            exit 0
+          fi
+          # Is every dependency of the pull request on the always-merge list?
+          always=false
+          if [ -n "$ALWAYS" ] && [ -n "$NAMES" ]; then
+            always=true
+            IFS=',' read -ra names <<< "$NAMES"
+            IFS=',' read -ra listed <<< "$ALWAYS"
+            for n in "${names[@]}"; do
+              n="${n# }"; hit=false
+              for p in "${listed[@]}"; do
+                p="${p# }"
+                # Exact name, or the name followed by a path (a reusable workflow).
+                case "$n" in "$p" | "$p"/*) hit=true ;; esac
+              done
+              $hit || always=false
+            done
+          fi
+          level="${UPDATE_TYPE#version-update:semver-}"
+          if $always; then
+            gh pr merge --auto --squash "$PR_URL"
+          else
+            case ",${ALLOWED}," in
+              *",${level},"*) gh pr merge --auto --squash "$PR_URL" ;;
+              *) echo "update type '${UPDATE_TYPE}' not in '${ALLOWED}': left for review" ;;
+            esac
+          fi
+
+  disarm:
+    name: disarm auto-merge
+    # A Dependabot pull request that someone else pushed to.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.sender.login != 'dependabot[bot]' &&
+      github.event.action == 'synchronize'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - name: turn auto-merge off
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          SENDER: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          gh pr merge --disable-auto "$PR_URL" || echo "auto-merge was not enabled"
+          gh pr comment "$PR_URL" --body "Auto-merge turned off: @${SENDER} pushed to this Dependabot pull request. Review the extra commits, then merge by hand."

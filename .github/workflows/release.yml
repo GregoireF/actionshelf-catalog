@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A release is an exact, immutable tag: v1.2.3, never a moving v1. Callers pin the commit
+# it points to (actionshelf sync writes the SHA, with the version in a comment) and
+# Dependabot moves them to the next one, so a tag must never move: the repository has
+# GitHub's immutable releases turned on, and this workflow fails rather than publish a
+# release GitHub has not signed. Before tagging, the candidate runs on the sandbox
+# (actionshelf docs/how-to/release-the-catalog.md).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+cache-mode: none
+
+jobs:
+  release:
+    name: GitHub release
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+    steps:
+      # Write token in this job (R13): audit mode until its egress list is measured on the sandbox.
+      - uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::only exact versions are released (vX.Y.Z), got '$TAG'"; exit 1; }
+          gh release create "$TAG" --verify-tag --title "$TAG" \
+            --notes "Changes: https://github.com/${GH_REPO}/blob/${TAG}/CHANGELOG.md"
+          # GitHub signs an attestation for an immutable release. Without one (immutable
+          # releases turned off), the release fails here instead of shipping unsigned.
+          gh release verify "$TAG"
