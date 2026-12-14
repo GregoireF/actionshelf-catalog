@@ -53,9 +53,11 @@ jobs:
         # which actionshelf rule R3 asks for, and the `cache-mode` key (changelog
         # 2026-09-10). Only those messages are ignored; drop each -ignore once a release
         # knows it.
+        env:
+          ACTIONLINT_VERSION: 1.7.12 # pin: actionlint
         run: >-
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          go run "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
           -ignore 'label "ubuntu-26\.04(-arm)?" is unknown'
           -ignore 'specifying action "\$/[^"]*" in invalid format because ref is missing'
           -ignore 'reusable workflow call "\$/[^"]*" at "uses" is not following the format'
-          -ignore 'unexpected key "cache-mode" for "(workflow|job)" section' # pin: actionlint
+          -ignore 'unexpected key "cache-mode" for "(workflow|job)" section'
