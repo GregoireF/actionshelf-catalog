@@ -1,9 +1,14 @@
 # actionshelf-catalog
 
 [![ci](https://github.com/GregoireF/actionshelf-catalog/actions/workflows/ci.yml/badge.svg)](https://github.com/GregoireF/actionshelf-catalog/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/GregoireF/actionshelf-catalog?sort=semver)](https://github.com/GregoireF/actionshelf-catalog/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 This repository holds reusable GitHub Actions workflows, and the index that tells [actionshelf](https://github.com/GregoireF/actionshelf) how to call them. A repository lists the entries it wants in `.github/actionshelf.yml`. `actionshelf sync` then writes small callers that point here by commit SHA, and Dependabot moves them forward.
+
+## Quick start
+
+List the entries in your repository's manifest, then run `actionshelf sync`:
 
 ```yaml
 # .github/actionshelf.yml in your repository
@@ -41,7 +46,7 @@ workflows: [zizmor, actions-lock, secrets, pr-title, dco, changelog, stale]
 | `deployments-prune` | Keeps the newest and the live deployment of each environment, deletes the others. | own file |
 | `release-provenance` | Attests SLSA provenance and an SPDX SBOM, verified against the signer workflow and the source commit. You call it from your release workflow. | brick |
 
-A grouped entry runs as a job of one workflow, behind a `gate` job, so a ruleset only has to require `gate`. The [catalog reference](https://gregoiref.github.io/actionshelf/reference/catalog-entries/) gives the triggers, permissions, inputs, runners and pinned tools of each entry, and the [documentation](https://gregoiref.github.io/actionshelf/) covers the rest.
+A grouped entry runs as a job of one workflow, behind a `gate` job, so a ruleset only has to require `gate`.
 
 ## What every workflow here guarantees
 
@@ -68,10 +73,22 @@ jobs:
 
 A tag would be shorter, but the workflow lockfile does not pin calls to reusable workflows, and only a SHA does.
 
+## Documentation
+
+The catalog is documented with actionshelf, at <https://gregoiref.github.io/actionshelf/>:
+
+- The [catalog reference](https://gregoiref.github.io/actionshelf/reference/catalog-entries/) gives the triggers, permissions, inputs, runners and pinned tools of each entry.
+- [Write a catalog entry](https://gregoiref.github.io/actionshelf/how-to/write-a-catalog-entry/) walks through a new entry.
+- The [threat model](https://gregoiref.github.io/actionshelf/explanation/threat-model/) goes through the threats, defenses and proofs of each workflow.
+
+## Security
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md#reporting-a-vulnerability) describes. [How releases are protected](SECURITY.md#how-releases-are-protected) lists what guards the workflows before they are tagged.
+
 ## Contributing
 
 New entries follow [write a catalog entry](https://gregoiref.github.io/actionshelf/how-to/write-a-catalog-entry/), and [CONTRIBUTING.md](CONTRIBUTING.md) lists what a pull request needs.
 
 ## License
 
-The code is under Apache-2.0 and the documentation under CC-BY-4.0; `REUSE.toml` gives the license of every file. Security reports go through [SECURITY.md](SECURITY.md).
+The code is under Apache-2.0 and the documentation under CC-BY-4.0; `REUSE.toml` gives the license of every file.
