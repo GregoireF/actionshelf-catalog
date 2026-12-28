@@ -29,7 +29,7 @@ jobs:
       contents: write # create the release
     steps:
       # Write token in this job (R13): audit mode until its egress list is measured on the sandbox.
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
       - name: create the release

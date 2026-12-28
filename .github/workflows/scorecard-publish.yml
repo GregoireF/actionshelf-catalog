@@ -34,7 +34,7 @@ jobs:
       id-token: write # sign the published results
     steps:
       # OIDC token in this job (R13): audit mode until its egress list is measured on the sandbox.
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
@@ -45,7 +45,7 @@ jobs:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
-      - uses: github/codeql-action/upload-sarif@v4.39.5
+      - uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: results.sarif
           category: scorecard

@@ -50,7 +50,7 @@ jobs:
       pull-requests: write
     steps:
       # Write token in this job (R13): block mode, only the GitHub API is reached.
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -112,7 +112,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >

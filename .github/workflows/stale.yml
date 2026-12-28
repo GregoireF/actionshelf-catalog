@@ -29,7 +29,7 @@ jobs:
       issues: write # label, comment on and close stale issues
       pull-requests: write # label and comment on stale pull requests
     steps:
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -63,7 +63,7 @@ jobs:
       issues: write # lock closed issues
       pull-requests: write # lock closed pull requests
     steps:
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
