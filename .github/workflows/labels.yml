@@ -24,7 +24,7 @@ jobs:
     steps:
       # Write token in this job (R13): audit mode until its egress list is measured on the sandbox
       # (setup-go and go install reach several hosts).
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1

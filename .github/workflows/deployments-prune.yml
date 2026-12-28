@@ -33,7 +33,7 @@ jobs:
     permissions:
       deployments: write # mark old deployments inactive, then delete them
     steps:
-      - uses: step-security/harden-runner@v2.24.0
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
